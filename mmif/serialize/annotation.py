@@ -17,7 +17,7 @@ import typing
 import warnings
 from collections.abc import Iterator, MutableMapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
-from urllib.parse import unquote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import mmif_docloc_http
 
@@ -767,6 +767,11 @@ class AnnotationProperties(MmifObject, MutableMapping[str, T]):
         super()._deserialize(canonical_dict)
 
 
+# reserved characters of RFC 3986 and the percent sign; unreserved
+# characters are always kept by ``urllib.parse.quote``
+_URI_CHARS = ":/?#[]@!$&'()*+,;=%"
+
+
 class DocumentProperties(AnnotationProperties):
     """
     DocumentProperties object that represents the
@@ -823,17 +828,26 @@ class DocumentProperties(AnnotationProperties):
         """
         ``location`` property must be a legitimate URI. That is, should the document be a local file 
         then the file:// scheme must be used. 
+        When set, a value with no scheme is taken as a local file path
+        and converted to a ``file://`` URI, and characters that are not
+        allowed in a URI (a space, non-ASCII characters) are
+        percent-encoded.
         Returns None when no location is set.
         """
         return self.location_ if len(self.location_) > 0 else None
 
     @location.setter
     def location(self, location: str) -> None:
+        # the stored value is always a valid URI: a value with no scheme
+        # is taken as a local file path and converted to a `file://` URI,
+        # and in a value with a scheme, characters that are not allowed
+        # in a URI (a space, non-ASCII characters) are percent-encoded,
+        # while existing percent-escapes are kept as they are
         parsed_location = urlparse(location)
         if parsed_location.scheme is None or len(parsed_location.scheme) == 0:
             self.location_ = pathlib.Path(location).as_uri()
         else:
-            self.location_ = location
+            self.location_ = quote(location, safe=_URI_CHARS)
 
     def location_scheme(self) -> str | None:
         """
@@ -873,6 +887,7 @@ class DocumentProperties(AnnotationProperties):
         """
         Retrieves only path name of the document location (hostname is ignored), 
         and then try to resolve the path name in the local file system.
+        The path is percent-decoded.
         This method should be used when the document scheme is ``file`` or empty.
         For other schemes, users should install ``mmif-locdoc-<scheme>`` plugin.
         
@@ -896,6 +911,7 @@ class DocumentProperties(AnnotationProperties):
     def location_path_literal(self) -> str | None:
         """
         Retrieves only path name of the document location (hostname is ignored). 
+        The path is percent-decoded, for any scheme.
         Returns None when no location is set.
         """
         if self.location is None:

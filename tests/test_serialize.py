@@ -334,6 +334,72 @@ class TestMmif(unittest.TestCase):
         # round_trip = Document(new_doc.serialize())
         self.assertEqual(Document(new_doc.serialize()).serialize(), new_doc.serialize())
     
+    def test_document_location_path_is_decoded(self):
+        new_doc = Document()
+        new_doc.id = "d1"
+        # a `location` value is a URI, so its path part is percent-encoded
+        locations = {
+            'file:///a/The%20Justice/c.mp4': '/a/The Justice/c.mp4',
+            'file:///a/b%231%3Fx.mp4': '/a/b#1?x.mp4',
+            'file:///a/b%2520c.mp4': '/a/b%20c.mp4',
+            'file:///a/%ED%95%9C%EA%B8%80.mp4': '/a/한글.mp4',
+            'file:///a/b+c.mp4': '/a/b+c.mp4',
+            'file:///a/plain.mp4': '/a/plain.mp4',
+        }
+        for location, file_path in locations.items():
+            with self.subTest(location=location):
+                new_doc.location = location
+                # the stored value is not changed
+                self.assertEqual(new_doc.location, location)
+                props = new_doc.properties
+                self.assertEqual(props.location_path_resolved(), file_path)
+                self.assertEqual(props.location_path_literal(), file_path)
+                self.assertEqual(new_doc.location_path(), file_path)
+        # the literal path is decoded for any scheme
+        new_doc.location = 'ftp://localhost/a/The%20Justice/c.mp4'
+        self.assertEqual(new_doc.properties.location_path_literal(),
+                         '/a/The Justice/c.mp4')
+
+    def test_document_location_is_stored_as_valid_uri(self):
+        new_doc = Document()
+        new_doc.id = "d1"
+        locations = {
+            'file:///a/The Justice/c.mp4': 'file:///a/The%20Justice/c.mp4',
+            'file:///a/한글.mp4': 'file:///a/%ED%95%9C%EA%B8%80.mp4',
+            'https://example.com/a b.mp4?x=1#t=3':
+                'https://example.com/a%20b.mp4?x=1#t=3',
+            'baapb://cpb-aacip-123-4567890.video':
+                'baapb://cpb-aacip-123-4567890.video',
+        }
+        for given, stored in locations.items():
+            with self.subTest(location=given):
+                new_doc.location = given
+                self.assertEqual(new_doc.location, stored)
+                # a valid URI is stored as it is
+                new_doc.location = stored
+                self.assertEqual(new_doc.location, stored)
+        new_doc.location = 'file:///a/The Justice/c.mp4'
+        self.assertEqual(new_doc.location_path(), '/a/The Justice/c.mp4')
+        loaded = Document(new_doc.serialize())
+        self.assertEqual(loaded.location, 'file:///a/The%20Justice/c.mp4')
+
+    def test_document_location_path_round_trip(self):
+        file_paths = ['/a/The Justice/c.mp4', '/a/b#1?x.mp4',
+                      '/a/b%20c.mp4', '/a/한글.mp4']
+        for file_path in file_paths:
+            with self.subTest(file_path=file_path):
+                new_doc = Document()
+                new_doc.id = "d1"
+                # a plain path is encoded into a `file` URI by the setter
+                new_doc.location = file_path
+                self.assertEqual(new_doc.location,
+                                 Path(file_path).as_uri())
+                self.assertEqual(new_doc.location_path(), file_path)
+                # and survives serialization
+                loaded = Document(new_doc.serialize())
+                self.assertEqual(loaded.location, new_doc.location)
+                self.assertEqual(loaded.location_path(), file_path)
+
     def test_document_location_helpers_http(self):
         new_doc = Document()
         new_doc.id = "d1"

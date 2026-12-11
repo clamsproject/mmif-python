@@ -6,7 +6,7 @@ import sys
 import textwrap
 from collections.abc import Generator, Iterable
 from typing import cast
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from mmif import Mmif, Document, DocumentTypes, __specver__
 from mmif.serialize.mmif import MmifMetadata
@@ -200,17 +200,26 @@ def generate_source_mmif_from_file(documents, prefix=None, scheme='file', **igno
             )
         location_uri = urlparse(location, scheme=scheme)
         if location_uri.scheme == 'file':
-            location = pathlib.PurePosixPath(location_uri.path)
+            if urlparse(location).scheme:
+                # given as a URI, so its path is percent-encoded
+                location = unquote(location_uri.path)
+            # otherwise a plain path, taken as it is; `urlparse` would cut
+            # it at `#` or `?`
+            location = pathlib.PurePosixPath(location)
             if prefix and location.is_absolute():
                 raise ValueError(f"when prefix is used, file location must not be an absolute path; given \"{location}\".")
             elif not prefix and not location.is_absolute():
                 raise ValueError(f'file location must be an absolute path, or --prefix must be used; given \"{location}\".')
             elif prefix and not location.is_absolute():
                 location = prefix / location
-        location = str(location)
+            # `as_uri` percent-encodes the path into a valid URI
+            doc_location = location.as_uri()
+        else:
+            location = str(location)
+            doc_location = f"{location_uri.scheme}://{location if not location.startswith(location_uri.scheme) else location[len(location_uri.scheme)+3:]}"
         doc = Document()
         doc.at_type = at_types[mime.split('/', maxsplit=1)[0]]
-        doc.properties.location = f"{location_uri.scheme}://{location if not location.startswith(location_uri.scheme) else location[len(location_uri.scheme)+3:]}"
+        doc.properties.location = doc_location
         doc.properties.id = f'd{doc_id}'
         doc.properties.mime = mime
         pl.add_document(doc)
@@ -243,7 +252,9 @@ def prep_argparser(**kwargs):
              'type can be one of `audio`, `video`, `text`, `image`, or a MIME type string (such as video/mp4). The '
              'file locations MUST be valid URI strings (e.g. `file:///path/to/file.mp4`, or URI scheme part can be '
              'omitted, when `--scheme` flag is used). Note that when `file://` scheme is used (default), locations '
-             'MUST BE POSIX forms (Windows forms are not supported). The output will be a MMIF file containing a '
+             'MUST BE POSIX forms (Windows forms are not supported). A location without a scheme is taken as a '
+             'plain file path, and is percent-encoded in the output (e.g., a space becomes `%%20`). The output '
+             'will be a MMIF file containing a '
              'document for each of those file paths, with the appropriate ``@type`` and MIME type (if given).'
     )
     parser.add_argument(

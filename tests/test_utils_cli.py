@@ -173,6 +173,26 @@ class TestSource(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.generate_source_mmif()
 
+    def test_file_paths_are_percent_encoded(self):
+        paths = ['/a/The Justice/c.mp4', '/a/b#1?x.mp4', '/a/b%20c.mp4',
+                 '/a/한글.mp4']
+        self.docs.extend(f'video:{path}' for path in paths)
+        source_mmif = Mmif(self.generate_source_mmif())
+        locations = [doc.location for doc in source_mmif.documents]
+        self.assertEqual(locations[0], 'file:///a/The%20Justice/c.mp4')
+        self.assertEqual(locations[1], 'file:///a/b%231%3Fx.mp4')
+        self.assertEqual(locations[2], 'file:///a/b%2520c.mp4')
+        for doc, path in zip(source_mmif.documents, paths):
+            self.assertEqual(doc.location_path(), path)
+
+    def test_file_uris_are_not_encoded_twice(self):
+        self.docs.append('video:file:///a/The%20Justice/c.mp4')
+        self.docs.append('video:file:///a/The Justice/c.mp4')
+        source_mmif = Mmif(self.generate_source_mmif())
+        for doc in source_mmif.documents:
+            self.assertEqual(doc.location, 'file:///a/The%20Justice/c.mp4')
+            self.assertEqual(doc.location_path(), '/a/The Justice/c.mp4')
+
     @unittest.mock.patch('os.name', 'nt')
     def test_on_windows(self):
         mmif.get_mmif_json_schema = lambda: self.mmif_jsonschema  # mock the schema to avoid importlib.resources issues on windows
