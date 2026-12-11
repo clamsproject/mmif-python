@@ -17,7 +17,7 @@ import typing
 import warnings
 from collections.abc import Iterator, MutableMapping
 from typing import TYPE_CHECKING, Any, TypeVar, cast
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import mmif_docloc_http
 
@@ -883,7 +883,7 @@ class DocumentProperties(AnnotationProperties):
             return None
         scheme = self.location_scheme()
         if scheme in ('', 'file'):
-            p = urlparse(self.location).path
+            p = unquote(urlparse(self.location).path)
         elif scheme in discovered_docloc_plugins:
             p = discovered_docloc_plugins[scheme].resolve(self.location)
         else:
@@ -900,7 +900,7 @@ class DocumentProperties(AnnotationProperties):
         """
         if self.location is None:
             return None
-        return urlparse(self.location).path
+        return unquote(urlparse(self.location).path)
 
 
 class Text(MmifObject):
